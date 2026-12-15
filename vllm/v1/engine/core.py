@@ -103,6 +103,7 @@ from vllm.v1.engine import (
     UtilityResult,
     checkpoint_resources,
 )
+from vllm.v1.engine.generative_scoring import expand_scoring_request
 from vllm.v1.engine.tensor_ipc import TensorIpcReceiver
 from vllm.v1.engine.utils import (
     EngineHandshakeMetadata,
@@ -2307,6 +2308,15 @@ class EngineCoreProc(EngineCore):
             kv_cache_groups=self._kv_cache_group_metadata(),
         )
 
+    def _enqueue_scoring_requests(self, request: EngineCoreRequest) -> None:
+        # If preprocessing fails, report one error before any item is scheduled.
+        requests = [
+            self.preprocess_add_request(item)
+            for item in expand_scoring_request(request)
+        ]
+        for item in requests:
+            self.input_queue.put_nowait((EngineCoreRequestType.ADD, item))
+
     def process_input_sockets(
         self,
         input_addresses: list[str],
@@ -2384,6 +2394,9 @@ class EngineCoreProc(EngineCore):
                     if request_type == EngineCoreRequestType.ADD:
                         req: EngineCoreRequest = add_request_decoder.decode(data_frames)
                         try:
+                            if req.scoring_item_token_ids is not None:
+                                self._enqueue_scoring_requests(req)
+                                continue
                             request = self.preprocess_add_request(req)
                         except MultiModalCacheMissError as e:
                             # P0/P1 shadow drift -- return a retryable signal (P0
