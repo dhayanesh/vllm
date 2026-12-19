@@ -255,15 +255,9 @@ class ServingGenerativeScoring(BaseServing):
         request_id = f"generative-scoring-{base_id}"
         created_time = int(time.time())
 
-        # Create sampling params for scoring
-        # We use max_tokens=1 with logprob_token_ids to efficiently get
-        # logprobs for only the specified label tokens (not full vocab)
-        # Note: temperature/top_k/top_p don't affect logprobs - they only
-        # affect the sampling distribution. Logprobs are computed from raw
-        # logits via log_softmax before any sampling transformations.
+        # Request label scores by ID so the top-k logprobs limit does not apply.
         sampling_params = SamplingParams(
             max_tokens=1,
-            logprobs=len(request.label_token_ids),
             logprob_token_ids=request.label_token_ids,
             n=1,
             watermarking=False,
